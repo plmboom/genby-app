@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Учёт</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root {
+    --bg: var(--tg-theme-bg-color, #ffffff);
+    --bg2: var(--tg-theme-secondary-bg-color, #f1f3f5);
+    --text: var(--tg-theme-text-color, #1a1a1a);
+    --hint: var(--tg-theme-hint-color, #7a828a);
+    --accent: var(--tg-theme-button-color, #2481cc);
+    --accent-text: var(--tg-theme-button-text-color, #ffffff);
+    --ok: #2e9e5b;
+    --err: #d24545;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg2); color: var(--text);
+    font: 16px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { padding: 12px 12px 110px; max-width: 520px; margin: 0 auto; }
+
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--bg);
+    padding: 4px; border-radius: 12px; margin-bottom: 12px; }
+  .tab { border: 0; background: transparent; color: var(--hint); padding: 10px;
+    font: inherit; font-weight: 600; border-radius: 9px; cursor: pointer; }
+  .tab[aria-selected="true"] { background: var(--accent); color: var(--accent-text); }
+  .tab:focus-visible, button:focus-visible, input:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  form { background: var(--bg); border-radius: 12px; padding: 14px; display: grid; gap: 12px; }
+  label { display: grid; gap: 4px; font-size: 14px; color: var(--hint); }
+  input { width: 100%; font: inherit; font-size: 16px; color: var(--text);
+    background: var(--bg2); border: 1px solid transparent; border-radius: 9px; padding: 11px 12px;
+    min-height: 44px; }
+  input.amount { font-size: 22px; font-weight: 700; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+    background: var(--bg); box-shadow: 0 -1px 0 rgba(128,128,128,.2); }
+  .bar-inner { max-width: 520px; margin: 0 auto; display: grid; gap: 6px; }
+  #send { width: 100%; min-height: 48px; border: 0; border-radius: 12px; background: var(--accent);
+    color: var(--accent-text); font: inherit; font-weight: 700; cursor: pointer; }
+  #send:disabled { opacity: .55; cursor: default; }
+  #status { min-height: 20px; text-align: center; font-size: 14px; color: var(--hint); }
+  #status.ok { color: var(--ok); }
+  #status.err { color: var(--err); }
+
+  .gate { background: var(--bg); border-radius: 12px; padding: 18px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+
+<div id="gate" class="gate" hidden></div>
+
+<main id="app" hidden>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" id="tab-income" aria-selected="true" data-kind="income">Доход</button>
+    <button class="tab" role="tab" id="tab-expense" aria-selected="false" data-kind="expense">Расход</button>
+  </div>
+
+  <!-- Поля соответствуют колонкам вкладки «доходы»: Дата, Источник, Клиент, Велосипед, Сумма, Способ оплаты, Комментарий -->
+  <form id="form-income" autocomplete="off">
+    <label>Дата <input type="date" name="date" required></label>
+    <label>Источник <input type="text" name="title" maxlength="200" placeholder="Например: Электровелосипед минако (аренда)" required></label>
+    <div class="row">
+      <label>Клиент <input type="text" name="client" maxlength="50" list="dl-clients" placeholder="A1"></label>
+      <label>Велосипед <input type="text" name="bike" maxlength="50" list="dl-bikes" placeholder="A1"></label>
+    </div>
+    <label>Сумма, ₽ <input class="amount" type="number" name="amount" inputmode="decimal" min="0" step="any" placeholder="0" required></label>
+    <label>Способ оплаты <input type="text" name="method" maxlength="50" list="dl-methods" placeholder="Карта"></label>
+    <label>Комментарий <input type="text" name="comment" maxlength="200"></label>
+  </form>
+
+  <!-- Поля соответствуют колонкам вкладки «расходы»: Дата, Статья, Сумма, Комментарий -->
+  <form id="form-expense" autocomplete="off" hidden>
+    <label>Дата <input type="date" name="date" required></label>
+    <label>Статья <input type="text" name="title" maxlength="200" placeholder="Например: зарядное устройство" required></label>
+    <label>Сумма, ₽ <input class="amount" type="number" name="amount" inputmode="decimal" min="0" step="any" placeholder="0" required></label>
+    <label>Комментарий <input type="text" name="comment" maxlength="200" placeholder="Например: Minako u2 pro"></label>
+  </form>
+
+  <!-- Подсказки при вводе. Можно написать и что-то своё. -->
+  <datalist id="dl-clients"></datalist>
+  <datalist id="dl-bikes"></datalist>
+  <datalist id="dl-methods"></datalist>
+</main>
+
+<div class="bar">
+  <div class="bar-inner">
+    <div id="status" role="status" aria-live="polite"></div>
+    <button id="send" type="button" disabled>Сохранить</button>
+  </div>
+</div>
+
+<script>
+  const API_URL = "https://script.google.com/macros/s/AKfycbyp_LtnsmPgEP-pHVi7L2wWNTX8W2M8hKiDmwvcmxPdM4BaCh2DckjTHAz50hgQ0GVh/exec";
+
+  const tg = window.Telegram && window.Telegram.WebApp;
+  const $ = (s) => document.querySelector(s);
+  const statusEl = $("#status");
+  const sendBtn = $("#send");
+  let kind = "income";
+
+  function setStatus(text, cls) {
+    statusEl.textContent = text || "";
+    statusEl.className = cls || "";
+  }
+
+  function today() {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, "0");
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+  }
+
+  async function api(action, data) {
+    const res = await fetch(API_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ initData: tg.initData, action: action, data: data || {} })
+    });
+    return res.json();
+  }
+
+  function fillList(datalist, items) {
+    datalist.innerHTML = "";
+    items.forEach((it) => {
+      const o = document.createElement("option");
+      if (typeof it === "string") { o.value = it; }
+      else { o.value = it.id; o.textContent = it.name; }
+      datalist.appendChild(o);
+    });
+  }
+
+  function showGate(text) {
+    const g = $("#gate");
+    g.textContent = text;
+    g.hidden = false;
+    $("#app").hidden = true;
+    sendBtn.disabled = true;
+  }
+
+  function switchTab(next) {
+    kind = next;
+    $("#form-income").hidden = next !== "income";
+    $("#form-expense").hidden = next !== "expense";
+    $("#tab-income").setAttribute("aria-selected", String(next === "income"));
+    $("#tab-expense").setAttribute("aria-selected", String(next === "expense"));
+    setStatus("");
+  }
+
+  document.querySelectorAll(".tab").forEach((b) =>
+    b.addEventListener("click", () => switchTab(b.dataset.kind)));
+
+  async function init() {
+    if (!tg || !tg.initData) {
+      showGate("Откройте приложение из Telegram, через кнопку меню бота.");
+      return;
+    }
+    tg.ready();
+    tg.expand();
+    if (API_URL.indexOf("ВСТАВЬТЕ") === 0) {
+      showGate("В index.html не указан адрес API_URL. Смотрите README, шаг 5.");
+      return;
+    }
+    setStatus("Загрузка…");
+    try {
+      const r = await api("init");
+      if (!r.ok) { showGate(r.error || "Нет доступа."); return; }
+      fillList($("#dl-clients"), r.clients);
+      fillList($("#dl-bikes"), r.bikes);
+      fillList($("#dl-methods"), r.methods);
+      $("#form-income").date.value = today();
+      $("#form-expense").date.value = today();
+      $("#app").hidden = false;
+      sendBtn.disabled = false;
+      setStatus("");
+    } catch (e) {
+      showGate("Не удалось связаться с таблицей. Проверьте интернет и адрес API_URL.");
+    }
+  }
+
+  sendBtn.addEventListener("click", async () => {
+    const form = $("#form-" + kind);
+    if (!form.reportValidity()) return;
+    const data = Object.fromEntries(new FormData(form).entries());
+    data.kind = kind;
+    sendBtn.disabled = true;
+    setStatus("Сохраняю…");
+    try {
+      const r = await api("add", data);
+      if (r.ok) {
+        setStatus("Сохранено: " + data.amount + " ₽", "ok");
+        if (tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
+        form.reset();                 // очищаем все поля...
+        form.date.value = today();    // ...а дату снова ставим на сегодня
+      } else {
+        setStatus(r.error || "Не удалось сохранить.", "err");
+        if (tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("error");
+      }
+    } catch (e) {
+      setStatus("Нет связи. Запись не сохранена, попробуйте ещё раз.", "err");
+    }
+    sendBtn.disabled = false;
+  });
+
+  init();
+</script>
+</body>
+</html>
