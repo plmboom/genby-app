@@ -20,36 +20,52 @@
   html, body { margin: 0; background: var(--bg2); color: var(--text);
     font: 16px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; }
   body { padding: 12px 12px 110px; max-width: 520px; margin: 0 auto; }
-
+  h1 { font-size: 22px; margin: 4px 2px 12px; }
   .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--bg);
     padding: 4px; border-radius: 12px; margin-bottom: 12px; }
   .tab { border: 0; background: transparent; color: var(--hint); padding: 10px;
     font: inherit; font-weight: 600; border-radius: 9px; cursor: pointer; }
   .tab[aria-selected="true"] { background: var(--accent); color: var(--accent-text); }
-  .tab:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible {
+  .tab:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
     outline: 2px solid var(--accent); outline-offset: 2px; }
-
   form { background: var(--bg); border-radius: 12px; padding: 14px; display: grid; gap: 12px; }
   label { display: grid; gap: 4px; font-size: 14px; color: var(--hint); }
   input, select { width: 100%; font: inherit; font-size: 16px; color: var(--text);
-    background: var(--bg2); border: 1px solid transparent; border-radius: 9px; padding: 11px 12px;
-    min-height: 44px; }
+    background: var(--bg2); border: 1px solid transparent; border-radius: 9px; padding: 11px 12px; min-height: 44px; }
   select { appearance: none; -webkit-appearance: none; text-overflow: ellipsis; }
   input.amount { font-size: 22px; font-weight: 700; }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-
   .bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
     background: var(--bg); box-shadow: 0 -1px 0 rgba(128,128,128,.2); }
   .bar-inner { max-width: 520px; margin: 0 auto; display: grid; gap: 6px; }
   #send { width: 100%; min-height: 48px; border: 0; border-radius: 12px; background: var(--accent);
     color: var(--accent-text); font: inherit; font-weight: 700; cursor: pointer; }
   #send:disabled { opacity: .55; cursor: default; }
-  #status { min-height: 20px; text-align: center; font-size: 14px; color: var(--hint); }
-  #status.ok { color: var(--ok); }
-  #status.err { color: var(--err); }
-
+  #status, #pstatus { min-height: 20px; text-align: center; font-size: 14px; color: var(--hint); }
+  .ok { color: var(--ok) !important; }
+  .err { color: var(--err) !important; }
   .gate { background: var(--bg); border-radius: 12px; padding: 18px; }
   [hidden] { display: none !important; }
+
+  .tiles { display: grid; gap: 10px; }
+  .tile { display: grid; gap: 2px; text-align: left; border: 0; border-radius: 12px; background: var(--bg);
+    color: var(--text); font: inherit; padding: 18px 16px; cursor: pointer; }
+  .tile b { font-size: 18px; }
+  .tile span { color: var(--hint); font-size: 14px; }
+
+  .card { background: var(--bg); border-radius: 12px; padding: 14px; margin-bottom: 10px; display: grid; gap: 8px; }
+  .name { font-weight: 700; font-size: 17px; }
+  .track { height: 14px; border-radius: 7px; background: var(--bg2); overflow: hidden; }
+  .fill { height: 100%; width: 0; border-radius: 7px; background: var(--ok); transition: width .3s; }
+  .info { font-size: 14px; color: var(--hint); }
+  .next { font-size: 15px; font-weight: 600; }
+  .late { color: var(--err); }
+  summary { cursor: pointer; color: var(--accent); font-size: 15px; padding: 4px 0; }
+  .plist { display: grid; margin-top: 4px; }
+  .prow { display: flex; align-items: center; gap: 10px; padding: 9px 0; font-size: 15px;
+    color: var(--text); border-top: 1px solid rgba(128,128,128,.2); }
+  .prow span { flex: 1; }
+  .prow input { width: 24px; min-height: 24px; height: 24px; flex: none; accent-color: var(--ok); }
+  @media (prefers-reduced-motion: reduce) { .fill { transition: none; } }
 </style>
 </head>
 <body>
@@ -57,33 +73,46 @@
 <div id="gate" class="gate" hidden></div>
 
 <main id="app" hidden>
-  <div class="tabs" role="tablist">
-    <button class="tab" role="tab" id="tab-income" aria-selected="true" data-kind="income">Доход</button>
-    <button class="tab" role="tab" id="tab-expense" aria-selected="false" data-kind="expense">Расход</button>
-  </div>
+  <section id="home">
+    <h1>Учёт</h1>
+    <div class="tiles">
+      <button class="tile" data-go="fin"><b>Финансы</b><span>Доходы и расходы</span></button>
+      <button class="tile" data-go="pay"><b>Календарь оплат</b><span>Прогресс выкупа по клиентам</span></button>
+    </div>
+  </section>
 
-  <!-- Поля соответствуют колонкам вкладки «доходы»: Дата, Источник, Клиент, Велосипед, Сумма, Способ оплаты, Комментарий -->
-  <form id="form-income" autocomplete="off">
-    <label>Дата <input type="date" name="date" required></label>
-    <label>Источник <input type="text" name="title" maxlength="200" placeholder="Например: Спинка U2" required></label>
-    <label>Клиент <select name="client"></select></label>
-    <label>Велосипед <select name="bike"></select></label>
-    <label>Сумма, ₽ <input class="amount" type="number" name="amount" inputmode="decimal" min="0" step="any" placeholder="0" required></label>
-    <label>Способ оплаты <select name="method"></select></label>
-    <label>Комментарий <input type="text" name="comment" maxlength="200"></label>
-  </form>
+  <section id="fin" hidden>
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" id="tab-income" aria-selected="true" data-kind="income">Доход</button>
+      <button class="tab" role="tab" id="tab-expense" aria-selected="false" data-kind="expense">Расход</button>
+    </div>
 
-  <!-- Поля соответствуют колонкам вкладки «расходы»: Дата, Статья, Сумма, Комментарий -->
-  <form id="form-expense" autocomplete="off" hidden>
-    <label>Дата <input type="date" name="date" required></label>
-    <label>Статья <input type="text" name="title" maxlength="200" placeholder="Например: зарядное устройство" required></label>
-    <label>Сумма, ₽ <input class="amount" type="number" name="amount" inputmode="decimal" min="0" step="any" placeholder="0" required></label>
-    <label>Комментарий <input type="text" name="comment" maxlength="200" placeholder="Например: Minako u2 pro"></label>
-  </form>
+    <form id="form-income" autocomplete="off">
+      <label>Дата <input type="date" name="date" required></label>
+      <label>Источник <input type="text" name="title" maxlength="200" placeholder="Например: Спинка U2" required></label>
+      <label>Клиент <select name="client"></select></label>
+      <label>Велосипед <select name="bike"></select></label>
+      <label>Сумма, ₽ <input class="amount" type="number" name="amount" inputmode="decimal" min="0" step="any" placeholder="0" required></label>
+      <label>Способ оплаты <select name="method"></select></label>
+      <label>Комментарий <input type="text" name="comment" maxlength="200"></label>
+    </form>
 
+    <form id="form-expense" autocomplete="off" hidden>
+      <label>Дата <input type="date" name="date" required></label>
+      <label>Статья <input type="text" name="title" maxlength="200" placeholder="Например: зарядное устройство" required></label>
+      <label>Сумма, ₽ <input class="amount" type="number" name="amount" inputmode="decimal" min="0" step="any" placeholder="0" required></label>
+      <label>Комментарий <input type="text" name="comment" maxlength="200" placeholder="Например: Minako u2 pro"></label>
+    </form>
+  </section>
+
+  <section id="pay" hidden>
+    <h1>Календарь оплат</h1>
+    <div id="pstatus" role="status" aria-live="polite"></div>
+    <div id="pay-list"></div>
+  </section>
 </main>
 
-<div class="bar">
+<div class="bar" hidden>
   <div class="bar-inner">
     <div id="status" role="status" aria-live="polite"></div>
     <button id="send" type="button" disabled>Сохранить</button>
@@ -98,6 +127,15 @@
   const statusEl = $("#status");
   const sendBtn = $("#send");
   let kind = "income";
+
+  const h = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  };
+  const money = (n) => Math.round(n).toLocaleString("ru-RU") + " ₽";
+  const fmtDate = (s) => s.split("-").reverse().join(".");
 
   function setStatus(text, cls) {
     statusEl.textContent = text || "";
@@ -119,17 +157,6 @@
     return res.json();
   }
 
-  function fillList(datalist, items) {
-    datalist.innerHTML = "";
-    items.forEach((it) => {
-      const o = document.createElement("option");
-      if (typeof it === "string") { o.value = it; }
-      else { o.value = it.id; o.textContent = it.name; }
-      datalist.appendChild(o);
-    });
-  }
-
-  // Выпадающий список: показываем имя, а в таблицу уйдёт ID
   function fillSelect(select, items, emptyText) {
     select.innerHTML = "";
     const empty = document.createElement("option");
@@ -152,6 +179,16 @@
     sendBtn.disabled = true;
   }
 
+  function show(section) {
+    ["home", "fin", "pay"].forEach((k) => { $("#" + k).hidden = k !== section; });
+    $(".bar").hidden = section !== "fin";
+    if (tg.BackButton) { if (section === "home") tg.BackButton.hide(); else tg.BackButton.show(); }
+    setStatus("");
+    $("#pstatus").textContent = "";
+    window.scrollTo(0, 0);
+    if (section === "pay") loadPay();
+  }
+
   function switchTab(next) {
     kind = next;
     $("#form-income").hidden = next !== "income";
@@ -163,6 +200,78 @@
 
   document.querySelectorAll(".tab").forEach((b) =>
     b.addEventListener("click", () => switchTab(b.dataset.kind)));
+  document.querySelectorAll(".tile").forEach((b) =>
+    b.addEventListener("click", () => show(b.dataset.go)));
+
+  function card(c) {
+    const el = h("section", "card");
+    const track = h("div", "track");
+    const fill = h("div", "fill");
+    track.appendChild(fill);
+    const info = h("div", "info");
+    const next = h("div", "next");
+    const det = document.createElement("details");
+    det.appendChild(h("summary", null, "Платежи (" + c.payments.length + ")"));
+    const list = h("div", "plist");
+    det.appendChild(list);
+
+    const refresh = () => {
+      const total = c.payments.reduce((a, p) => a + p.sum, 0);
+      const paid = c.payments.reduce((a, p) => a + (p.paid ? p.sum : 0), 0);
+      const pct = total ? Math.round(paid / total * 100) : 0;
+      fill.style.width = pct + "%";
+      info.textContent = pct + "%: оплачено " + money(paid) + " из " + money(total) + ", осталось " + money(total - paid);
+      const n = c.payments.find((p) => !p.paid);
+      next.textContent = n ? "Ближайший платёж: " + fmtDate(n.date) + ", " + money(n.sum) : "Всё оплачено";
+      next.className = "next" + (n && n.date < today() ? " late" : "");
+    };
+
+    c.payments.forEach((p) => {
+      const row = h("label", "prow");
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = p.paid;
+      row.append(cb, h("span", null, p.num + ". " + fmtDate(p.date)), h("b", null, money(p.sum)));
+      const mark = () => row.classList.toggle("late", p.date < today() && !p.paid);
+      mark();
+      cb.addEventListener("change", async () => {
+        const want = cb.checked;
+        cb.disabled = true;
+        try {
+          const r = await api("pay", { row: p.row, id: c.id, num: p.num, paid: want });
+          if (!r.ok) throw new Error(r.error || "Не удалось сохранить.");
+          p.paid = want;
+          $("#pstatus").textContent = "";
+        } catch (e) {
+          cb.checked = !want;
+          $("#pstatus").textContent = e.message || "Нет связи. Галочка не сохранена.";
+          $("#pstatus").className = "err";
+        }
+        cb.disabled = false;
+        mark();
+        refresh();
+      });
+      list.appendChild(row);
+    });
+
+    el.append(h("div", "name", c.name || c.id), track, info, next, det);
+    refresh();
+    return el;
+  }
+
+  async function loadPay() {
+    const box = $("#pay-list");
+    box.textContent = "Загрузка…";
+    try {
+      const r = await api("payments");
+      if (!r.ok) { box.textContent = r.error || "Не удалось загрузить платежи."; return; }
+      box.textContent = "";
+      if (!r.clients.length) box.textContent = "Платежей пока нет.";
+      r.clients.forEach((c) => box.appendChild(card(c)));
+    } catch (e) {
+      box.textContent = "Нет связи с таблицей. Закройте раздел и откройте снова.";
+    }
+  }
 
   async function init() {
     if (!tg || !tg.initData) {
@@ -171,10 +280,7 @@
     }
     tg.ready();
     tg.expand();
-    if (API_URL.indexOf("ВСТАВЬТЕ") === 0) {
-      showGate("В index.html не указан адрес API_URL. Смотрите README, шаг 5.");
-      return;
-    }
+    if (tg.BackButton) tg.BackButton.onClick(() => show("home"));
     setStatus("Загрузка…");
     try {
       const r = await api("init");
@@ -182,7 +288,7 @@
       fillSelect($("#form-income").client, r.clients, "— не от клиента —");
       fillSelect($("#form-income").bike, r.bikes, "— без велосипеда —");
       $("#form-income").querySelector('[name="method"]').innerHTML =
-      '<option value="">— не указан —</option><option>Карта</option><option>Нал</option>';
+        '<option value="">— не указан —</option><option>Карта</option><option>Нал</option>';
       $("#form-income").date.value = today();
       $("#form-expense").date.value = today();
       $("#app").hidden = false;
@@ -205,8 +311,8 @@
       if (r.ok) {
         setStatus("Сохранено: " + data.amount + " ₽", "ok");
         if (tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
-        form.reset();                 // очищаем все поля...
-        form.date.value = today();    // ...а дату снова ставим на сегодня
+        form.reset();
+        form.date.value = today();
       } else {
         setStatus(r.error || "Не удалось сохранить.", "err");
         if (tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("error");
