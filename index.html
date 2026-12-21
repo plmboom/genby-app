@@ -110,8 +110,9 @@
 
   <section id="pay" hidden>
     <h1>Календарь оплат</h1>
-    <button id="add-toggle" class="tile" type="button"><b>Добавить клиента</b><span>Новый график платежей</span></button>
+    <button id="add-toggle" class="tile" data-go="addc" type="button"><b>Добавить клиента</b><span>Новый график платежей</span></button>
     <form id="form-client" autocomplete="off" hidden>
+      <h1>Новый клиент</h1>
       <label>Имя клиента <input type="text" name="name" maxlength="200" required></label>
       <label>Итоговая сумма договора, ₽ <input class="amount" type="number" name="total" inputmode="decimal" min="0" step="any" placeholder="0" required></label>
       <label>Первый платёж, ₽ <input type="number" name="first" inputmode="decimal" min="0" step="any" required></label>
@@ -143,6 +144,7 @@
   const statusEl = $("#status");
   const sendBtn = $("#send");
   let kind = "income";
+  let current = "home";
 
   const h = (tag, cls, text) => {
     const e = document.createElement(tag);
@@ -196,12 +198,21 @@
   }
 
   function show(section) {
-    ["home", "fin", "pay"].forEach((k) => { $("#" + k).hidden = k !== section; });
+    current = section;
+    const adding = section === "addc";
+    $("#home").hidden = section !== "home";
+    $("#fin").hidden = section !== "fin";
+    $("#pay").hidden = !(section === "pay" || adding);
+    $("#pay h1").hidden = adding;
+    $("#add-toggle").hidden = adding;
+    $("#pay-list").hidden = adding;
+    $("#form-client").hidden = !adding;
     $(".bar").hidden = section !== "fin";
     if (tg.BackButton) { if (section === "home") tg.BackButton.hide(); else tg.BackButton.show(); }
     setStatus("");
     $("#pstatus").textContent = "";
     window.scrollTo(0, 0);
+    if (adding) { cf.reset(); cf.date.value = today(); preview(); }
     if (section === "pay") loadPay();
   }
 
@@ -313,12 +324,6 @@
 
   cf.addEventListener("input", preview);
 
-  $("#add-toggle").addEventListener("click", () => {
-    cf.hidden = !cf.hidden;
-    if (!cf.hidden && !cf.date.value) cf.date.value = today();
-    preview();
-  });
-
   $("#client-save").addEventListener("click", async () => {
     if (!cf.reportValidity()) return;
     const data = Object.fromEntries(new FormData(cf).entries());
@@ -330,10 +335,7 @@
     try {
       const r = await api("addClient", data);
       if (!r.ok) throw new Error(r.error || "Не удалось создать клиента.");
-      cf.reset();
-      cf.hidden = true;
-      $("#preview").textContent = "";
-      loadPay();
+      show("pay");
       ps.className = "ok";
       ps.textContent = "Клиент добавлен, платежей: " + r.count;
       if (tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
@@ -351,8 +353,8 @@
     }
     tg.ready();
     tg.expand();
-    if (tg.BackButton) tg.BackButton.onClick(() => show("home"));
-    setStatus("Загрузка…");
+    if (tg.BackButton) tg.BackButton.onClick(() => show(current === "addc" ? "pay" : "home"));
+    showGate("Загрузка…");
     try {
       const r = await api("init");
       if (!r.ok) { showGate(r.error || "Нет доступа."); return; }
@@ -362,9 +364,10 @@
         '<option value="">— не указан —</option><option>Карта</option><option>Нал</option>';
       $("#form-income").date.value = today();
       $("#form-expense").date.value = today();
+      $("#gate").hidden = true;
       $("#app").hidden = false;
       sendBtn.disabled = false;
-      setStatus("");
+      show("home");
     } catch (e) {
       showGate("Не удалось связаться с таблицей. Проверьте интернет и адрес API_URL.");
     }
