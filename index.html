@@ -68,6 +68,13 @@
     color: var(--text); border-top: 1px solid rgba(128,128,128,.2); }
   .prow span { flex: 1; }
   .prow input { width: 24px; min-height: 24px; height: 24px; flex: none; accent-color: var(--ok); }
+  .badge { margin-left: 8px; padding: 2px 8px; border-radius: 8px; background: var(--bg2); color: var(--hint);
+    font-size: 13px; font-weight: 600; vertical-align: middle; }
+  .link { display: block; justify-self: start; border: 0; background: none; padding: 8px 0; font: inherit;
+    font-size: 15px; color: var(--accent); cursor: pointer; }
+  .link.danger { color: var(--err); }
+  .link:disabled { opacity: .55; cursor: default; }
+  .card.paused .fill { background: var(--hint); }
   @media (prefers-reduced-motion: reduce) { .fill { transition: none; } }
 </style>
 </head>
@@ -281,8 +288,64 @@
       list.appendChild(row);
     });
 
-    el.append(h("div", "name", c.name || c.id), track, info, next, det);
+    const badge = h("span", "badge", "На паузе");
+    const nameRow = h("div", "name");
+    nameRow.append(c.name || c.id, badge);
+
+    const pauseBtn = h("button", "link");
+    pauseBtn.type = "button";
+    const delBtn = h("button", "link danger", "Удалить клиента");
+    delBtn.type = "button";
+
+    const showPause = () => {
+      badge.hidden = !c.paused;
+      pauseBtn.textContent = c.paused ? "Снять с паузы" : "Поставить на паузу";
+      el.classList.toggle("paused", !!c.paused);
+    };
+    const fail = (e) => {
+      $("#pstatus").className = "err";
+      $("#pstatus").textContent = (e && e.message) || "Нет связи. Действие не выполнено.";
+    };
+
+    pauseBtn.addEventListener("click", async () => {
+      pauseBtn.disabled = true;
+      try {
+        const r = await api("setPause", { id: c.id, paused: !c.paused });
+        if (!r.ok) throw new Error(r.error || "Не удалось изменить паузу.");
+        c.paused = !c.paused;
+        $("#pstatus").textContent = "";
+      } catch (e) {
+        fail(e);
+      }
+      pauseBtn.disabled = false;
+      showPause();
+    });
+
+    const removeClient = async () => {
+      delBtn.disabled = true;
+      try {
+        const r = await api("deleteClient", { id: c.id });
+        if (!r.ok) throw new Error(r.error || "Не удалось удалить клиента.");
+        loadPay();
+        $("#pstatus").className = "ok";
+        $("#pstatus").textContent = "Клиент удалён.";
+        if (tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
+      } catch (e) {
+        fail(e);
+        delBtn.disabled = false;
+      }
+    };
+
+    delBtn.addEventListener("click", () => {
+      const text = "Удалить клиента " + (c.name || c.id) + " и весь его график платежей? Это нельзя отменить.";
+      if (tg.showConfirm) tg.showConfirm(text, (ok) => { if (ok) removeClient(); });
+      else if (confirm(text)) removeClient();
+    });
+
+    det.appendChild(delBtn);
+    el.append(nameRow, track, info, next, pauseBtn, det);
     refresh();
+    showPause();
     return el;
   }
 
