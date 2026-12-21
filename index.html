@@ -37,9 +37,12 @@
   .bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
     background: var(--bg); box-shadow: 0 -1px 0 rgba(128,128,128,.2); }
   .bar-inner { max-width: 520px; margin: 0 auto; display: grid; gap: 6px; }
-  #send { width: 100%; min-height: 48px; border: 0; border-radius: 12px; background: var(--accent);
+  #send, .btn { width: 100%; min-height: 48px; border: 0; border-radius: 12px; background: var(--accent);
     color: var(--accent-text); font: inherit; font-weight: 700; cursor: pointer; }
-  #send:disabled { opacity: .55; cursor: default; }
+  #send:disabled, .btn:disabled { opacity: .55; cursor: default; }
+  #add-toggle { width: 100%; margin-bottom: 10px; }
+  #form-client { margin-bottom: 10px; }
+  #preview { min-height: 20px; font-size: 14px; font-weight: 600; }
   #status, #pstatus { min-height: 20px; text-align: center; font-size: 14px; color: var(--hint); }
   .ok { color: var(--ok) !important; }
   .err { color: var(--err) !important; }
@@ -107,6 +110,19 @@
 
   <section id="pay" hidden>
     <h1>Календарь оплат</h1>
+    <button id="add-toggle" class="tile" type="button"><b>Добавить клиента</b><span>Новый график платежей</span></button>
+    <form id="form-client" autocomplete="off" hidden>
+      <label>Имя клиента <input type="text" name="name" maxlength="200" required></label>
+      <label>Итоговая сумма договора, ₽ <input class="amount" type="number" name="total" inputmode="decimal" min="0" step="any" placeholder="0" required></label>
+      <label>Первый платёж, ₽ <input type="number" name="first" inputmode="decimal" min="0" step="any" required></label>
+      <label>Регулярный платёж, ₽ <input type="number" name="regular" inputmode="decimal" min="0" step="any" required></label>
+      <label>Периодичность
+        <select name="freq"><option value="week">Каждую неделю</option><option value="month">Каждый месяц</option></select>
+      </label>
+      <label>Дата первого платежа <input type="date" name="date" required></label>
+      <div id="preview" role="status" aria-live="polite"></div>
+      <button id="client-save" class="btn" type="button">Создать клиента</button>
+    </form>
     <div id="pstatus" role="status" aria-live="polite"></div>
     <div id="pay-list"></div>
   </section>
@@ -272,6 +288,61 @@
       box.textContent = "Нет связи с таблицей. Закройте раздел и откройте снова.";
     }
   }
+
+  const cf = $("#form-client");
+
+  function lastPayment() {
+    const total = Number(cf.total.value), first = Number(cf.first.value), regular = Number(cf.regular.value);
+    if (!(total > 0 && first > 0 && first <= total && regular > 0) || !cf.date.value) return null;
+    const rest = Math.round((total - first) * 100) / 100;
+    const count = rest > 0 ? Math.ceil(rest / regular) : 0;
+    const sum = count ? Math.round((rest - regular * (count - 1)) * 100) / 100 : first;
+    const p = cf.date.value.split("-").map(Number);
+    const t = cf.freq.value === "week"
+      ? new Date(Date.UTC(p[0], p[1] - 1, p[2] + 7 * count))
+      : new Date(Date.UTC(p[0], p[1] - 1 + count, Math.min(p[2], new Date(Date.UTC(p[0], p[1] + count, 0)).getUTCDate())));
+    return { count: count + 1, sum: sum, date: t.toISOString().slice(0, 10) };
+  }
+
+  function preview() {
+    const s = lastPayment();
+    $("#preview").textContent = s
+      ? "Платежей: " + s.count + ". Последний: " + fmtDate(s.date) + ", " + money(s.sum)
+      : "";
+  }
+
+  cf.addEventListener("input", preview);
+
+  $("#add-toggle").addEventListener("click", () => {
+    cf.hidden = !cf.hidden;
+    if (!cf.hidden && !cf.date.value) cf.date.value = today();
+    preview();
+  });
+
+  $("#client-save").addEventListener("click", async () => {
+    if (!cf.reportValidity()) return;
+    const data = Object.fromEntries(new FormData(cf).entries());
+    const btn = $("#client-save");
+    const ps = $("#pstatus");
+    btn.disabled = true;
+    ps.className = "";
+    ps.textContent = "Создаю график…";
+    try {
+      const r = await api("addClient", data);
+      if (!r.ok) throw new Error(r.error || "Не удалось создать клиента.");
+      cf.reset();
+      cf.hidden = true;
+      $("#preview").textContent = "";
+      loadPay();
+      ps.className = "ok";
+      ps.textContent = "Клиент добавлен, платежей: " + r.count;
+      if (tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
+    } catch (e) {
+      ps.className = "err";
+      ps.textContent = e.message || "Нет связи. Клиент не создан.";
+    }
+    btn.disabled = false;
+  });
 
   async function init() {
     if (!tg || !tg.initData) {
