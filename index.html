@@ -107,6 +107,21 @@
   #sheet header button{border:0;background:#3a3f5c;color:#fff;border-radius:50%;width:32px;height:32px;font-size:18px}
   #sheet-list{overflow-y:auto;padding:0 16px 10px}
   @keyframes pop{from{transform:scale(.92);opacity:0}}
+  #home #hello{margin:0}
+  #date{color:var(--hint);margin:2px 0 16px}
+  #home .tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  #home .tile{margin:0;min-height:148px;display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:16px;border:0;border-radius:22px;color:#fff;background:linear-gradient(140deg,var(--g));box-shadow:inset 0 1px 0 #ffffff40,0 8px 20px #0004;animation:rise .45s calc(var(--n)*80ms) backwards;transition:transform .12s}
+  #home .tile:active{transform:scale(.95)}
+  #home .tile svg{width:40px;height:40px;fill:none;stroke:#fff;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;margin-bottom:auto}
+  #home .tile b{margin-top:14px;font-size:16px;color:#fff}
+  #home .tile span{color:#ffffffd0;font-size:12px;margin-top:3px}
+  #soon h2{font-size:17px;margin:22px 0 10px}
+  .soon{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;border:0;border-radius:16px;padding:12px 14px;margin-bottom:8px;background:var(--bg2);color:var(--text);font:inherit;text-align:left;border-left:4px solid #8b5cf6}
+  .soon.now{border-left-color:#ff9a3c}
+  .soon small{display:block;color:var(--hint)}
+  .soon b:last-child{white-space:nowrap}
+  @keyframes rise{from{opacity:0;transform:translateY(14px)}}
+  @media (prefers-reduced-motion:reduce){#home .tile{animation:none}}
 </style>
 </head>
 <body>
@@ -117,13 +132,15 @@
 
 <main id="app" hidden>
   <section id="home">
-    <h1>Учёт</h1>
+    <h1 id="hello">Учёт</h1>
+    <div id="date"></div>
     <div class="tiles">
-      <button class="tile" data-go="fin"><b>Финансы</b><span>Доходы и расходы</span></button>
-      <button class="tile" data-go="pay"><b>Календарь оплат</b><span>Прогресс выкупа по клиентам</span></button>
-      <button class="tile" data-go="orders"><b>Заказы</b><span>Новая выдача или продление</span></button>
-      <button class="tile" data-go="stats"><b>Аналитика</b><span>Куда приходят и уходят деньги</span></button>
+      <button class="tile" data-go="fin" style="--g:#12b76a,#0a7d6b;--n:0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h15a1 1 0 0 1 1 1v11H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h12v3M16 13h1"/></svg><b>Финансы</b><span>Доходы и расходы</span></button>
+      <button class="tile" data-go="pay" style="--g:#8b5cf6,#5b2bd1;--n:1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v15H4zM4 10h16M8 3v5M16 3v5M8 15l3 3 5-5"/></svg><b>Календарь оплат</b><span>Прогресс выкупа</span></button>
+      <button class="tile" data-go="orders" style="--g:#ff9a3c,#e8456b;--n:2"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="17" r="4"/><circle cx="18" cy="17" r="4"/><path d="M6 17l4-8h6l2 8M10 9l3 8H6M14 6h3"/></svg><b>Заказы</b><span>Выдача и продление</span></button>
+      <button class="tile" data-go="stats" style="--g:#22c1e8,#2f5fe0;--n:3"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 3a9 9 0 1 0 10 10H11zM15 3v6h6a7 7 0 0 0-6-6z"/></svg><b>Аналитика</b><span>Куда уходят деньги</span></button>
     </div>
+    <div id="soon"></div>
   </section>
 
   <section id="fin" hidden>
@@ -296,6 +313,7 @@
     if (section === "pay") loadPay();
     if (section === "orders") openOrder();
     if (section === "stats") openStats();
+    if (section === "home") loadSoon();
   }
 
   function switchTab(next) {
@@ -589,6 +607,8 @@
       $("#gate").hidden = true;
       $("#app").hidden = false;
       sendBtn.disabled = false;
+      $("#hello").textContent = "Привет, " + r.user;
+      $("#date").textContent = new Date().toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" });
       show("home");
     } catch (e) {
       showGate("Не удалось связаться с таблицей. Проверьте интернет и адрес API_URL.");
@@ -753,6 +773,32 @@
     document.querySelectorAll(".seg button").forEach((x) => x.classList.toggle("on", x === b));
     drawStats();
   }));
+
+  async function loadSoon() {
+    const box = $("#soon");
+    try {
+      const r = await api("payments");
+      if (!r.ok) throw new Error();
+      const now = today();
+      const list = r.clients
+        .filter((c) => !c.paused)
+        .flatMap((c) => c.payments.filter((p) => !p.paid && p.date >= now).map((p) => ({ name: c.name || c.id, date: p.date, sum: p.sum })))
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .slice(0, 3);
+      box.replaceChildren(el("h2", "", "Ближайшие платежи"));
+      if (!list.length) box.appendChild(el("div", "soon", "Неоплаченных платежей впереди нет"));
+      list.forEach((p) => {
+        const row = el("button", "soon" + (p.date === now ? " now" : ""));
+        const left = el("div");
+        left.append(el("b", "", p.name), el("small", "", p.date === now ? "Сегодня" : fmtDate(p.date)));
+        row.append(left, el("b", "", money(p.sum)));
+        row.addEventListener("click", () => show("pay"));
+        box.appendChild(row);
+      });
+    } catch (e) {
+      box.replaceChildren(el("h2", "", "Платежи не загрузились, откройте календарь оплат"));
+    }
+  }
 
   init();
 </script>
