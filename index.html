@@ -76,11 +76,44 @@
   .link:disabled { opacity: .55; cursor: default; }
   .card.paused .fill { background: var(--hint); }
   @media (prefers-reduced-motion: reduce) { .fill { transition: none; } }
+
+  #stats{--p:#12141c;--c:#1d2030;--m:#9aa0b5;background:radial-gradient(120% 60% at 50% 0,#2b2257,var(--p) 70%);color:#fff;border-radius:24px;padding:18px 14px}
+  #stats h1{margin:0 0 12px}
+  .seg{display:flex;background:var(--c);border-radius:14px;padding:4px}
+  .seg button{flex:1;border:0;background:none;color:var(--m);padding:10px;border-radius:11px;font:600 15px inherit;font-family:inherit}
+  .seg button.on{background:#3a3f5c;color:#fff}
+  .dates{display:flex;gap:8px;margin:10px 0}
+  .dates input{flex:1;min-width:0;background:var(--c);color:#fff;border:0;border-radius:12px;padding:10px;color-scheme:dark;font:inherit}
+  .ring{position:relative;max-width:290px;margin:10px auto}
+  .ring svg{width:100%;display:block;transform:rotate(-90deg);overflow:visible}
+  .ring circle{fill:none;stroke-width:26;cursor:pointer;transition:stroke-width .2s}
+  .ring circle.on{stroke-width:34}
+  .mid{position:absolute;inset:22%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;pointer-events:none}
+  .mid b{font-size:26px;font-variant-numeric:tabular-nums}
+  .mid span,#profit{color:var(--m);font-size:13px}
+  #profit{text-align:center;margin:6px 0 14px}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{border:0;border-radius:99px;padding:8px 12px;color:#fff;font:600 13px inherit;font-family:inherit;display:flex;gap:7px;align-items:center;max-width:100%}
+  .chip i{width:10px;height:10px;border-radius:50%;flex:none}
+  .chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:140px}
+  .day{display:flex;justify-content:space-between;margin:20px 0 4px;font-weight:700;font-size:17px}
+  .op{display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid #ffffff14}
+  .op small{display:block;color:var(--m)}
+  .op b{white-space:nowrap}
+  #sheet{position:fixed;inset:0;background:#000a;z-index:50;display:flex;align-items:center;justify-content:center;padding:18px}
+  #sheet[hidden]{display:none}
+  #sheet div.win{background:#1d2030;color:#fff;--m:#9aa0b5;width:100%;max-width:420px;max-height:70vh;display:flex;flex-direction:column;border-radius:18px;border:1px solid #ffffff1f;box-shadow:0 20px 60px #000c;animation:pop .2s ease-out}
+  #sheet header{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;font-weight:700}
+  #sheet header button{border:0;background:#3a3f5c;color:#fff;border-radius:50%;width:32px;height:32px;font-size:18px}
+  #sheet-list{overflow-y:auto;padding:0 16px 10px}
+  @keyframes pop{from{transform:scale(.92);opacity:0}}
 </style>
 </head>
 <body>
 
 <div id="gate" class="gate" hidden></div>
+
+<div id="sheet" hidden><div class="win" role="dialog" aria-label="Другое"><header><span id="sheet-title"></span><button aria-label="Закрыть">×</button></header><div id="sheet-list"></div></div></div>
 
 <main id="app" hidden>
   <section id="home">
@@ -89,6 +122,7 @@
       <button class="tile" data-go="fin"><b>Финансы</b><span>Доходы и расходы</span></button>
       <button class="tile" data-go="pay"><b>Календарь оплат</b><span>Прогресс выкупа по клиентам</span></button>
       <button class="tile" data-go="orders"><b>Заказы</b><span>Новая выдача или продление</span></button>
+      <button class="tile" data-go="stats"><b>Аналитика</b><span>Куда приходят и уходят деньги</span></button>
     </div>
   </section>
 
@@ -135,6 +169,16 @@
     <div id="pstatus" role="status" aria-live="polite"></div>
     <div id="pay-list"></div>
   </section>
+  <section id="stats" hidden>
+    <h1>Аналитика</h1>
+    <div class="seg"><button data-type="expense" class="on">Расходы</button><button data-type="income">Доходы</button></div>
+    <div class="dates"><input type="date" id="from" aria-label="С даты"><input type="date" id="to" aria-label="По дату"></div>
+    <div class="ring"><svg viewBox="0 0 200 200" id="ring"></svg><div class="mid"><b id="total"></b><span id="caption"></span></div></div>
+    <div id="profit" role="status"></div>
+    <div class="chips" id="chips"></div>
+    <div id="ops"></div>
+  </section>
+
   <section id="orders" hidden>
     <h1>Новый заказ</h1>
     <form id="form-order" autocomplete="off">
@@ -236,6 +280,8 @@
     $("#home").hidden = section !== "home";
     $("#fin").hidden = section !== "fin";
     $("#orders").hidden = section !== "orders";
+    $("#stats").hidden = section !== "stats";
+    $("#sheet").hidden = true;
     $("#pay").hidden = !(section === "pay" || adding);
     $("#pay h1").hidden = adding;
     $("#add-toggle").hidden = adding;
@@ -249,6 +295,7 @@
     if (adding) { cf.reset(); cf.date.value = today(); preview(); }
     if (section === "pay") loadPay();
     if (section === "orders") openOrder();
+    if (section === "stats") openStats();
   }
 
   function switchTab(next) {
@@ -571,6 +618,141 @@
     }
     sendBtn.disabled = false;
   });
+
+  const COLORS = ["#3ec9e6","#c04cff","#ff5fa2","#ffb23e","#4ade80","#5b7cff","#ff6b5b","#f5e050","#8b93b0"];
+  let stats = null, statType = "expense", statRun = 0;
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+
+  function opRow(o) {
+    const row = el("div", "op");
+    const left = el("div", "", o.title);
+    left.appendChild(el("small", "", fmtDate(o.date)));
+    row.append(left, el("b", "", money(o.sum)));
+    return row;
+  }
+
+  function openStats() {
+    if (!$("#from").value) {
+      $("#from").value = today().slice(0, 8) + "01";
+      $("#to").value = today();
+    }
+    loadStats();
+  }
+
+  async function loadStats() {
+    const run = ++statRun;
+    const from = $("#from").value, to = $("#to").value;
+    stats = null;
+    ["#ring", "#chips", "#ops"].forEach((q) => $(q).replaceChildren());
+    $("#total").textContent = "";
+    $("#caption").textContent = "";
+    if (!from || !to || from > to) { $("#profit").textContent = "Дата «с» должна быть не позже даты «по»."; return; }
+    $("#profit").textContent = "Загрузка…";
+    try {
+      const r = await api("analytics", { from: from, to: to });
+      if (run !== statRun) return;
+      if (!r.ok) { $("#profit").textContent = r.error; return; }
+      stats = r;
+      drawStats();
+    } catch (e) {
+      if (run === statRun) $("#profit").textContent = "Нет связи. Откройте раздел ещё раз.";
+    }
+  }
+
+  function drawStats() {
+    if (!stats) return;
+    const sum = (a) => a.reduce((t, o) => t + o.sum, 0);
+    const list = stats[statType];
+    const total = sum(list);
+    const sorted = [...list].sort((a, b) => b.sum - a.sum);
+    const parts = sorted.slice(0, 8);
+    const rest = sorted.slice(8);
+    if (rest.length) parts.push({ title: "Другое", sum: sum(rest), rest: rest });
+    const ring = $("#ring");
+    ring.replaceChildren();
+    $("#chips").replaceChildren();
+    $("#ops").replaceChildren();
+    const caption = statType === "expense" ? "Траты" : "Доходы";
+    const center = (value, text) => { $("#total").textContent = money(value); $("#caption").textContent = text; };
+    center(total, total ? caption : "За этот период записей нет");
+    const profit = sum(stats.income) - sum(stats.expense);
+    $("#profit").textContent = "Прибыль за период: " + (profit < 0 ? "−" : "+") + money(Math.abs(profit));
+
+    const C = 2 * Math.PI * 80;
+    let start = 0;
+    const arcs = parts.map((p, i) => {
+      const len = p.sum / total * C;
+      const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      const color = p.rest ? COLORS[8] : COLORS[i];
+      Object.entries({ cx: 100, cy: 100, r: 80, stroke: color, "stroke-dashoffset": -start, "stroke-dasharray": "0 " + C }).forEach(([k, v]) => c.setAttribute(k, v));
+      c.style.filter = "drop-shadow(0 0 5px " + color + "99)";
+      const pick = () => {
+        arcs.forEach((a) => a.c.classList.toggle("on", a.c === c));
+        center(p.sum, p.title + ", " + Math.round(p.sum / total * 100) + "%");
+        if (p.rest) openSheet(p.rest);
+      };
+      c.addEventListener("click", pick);
+      ring.appendChild(c);
+      const chip = el("button", "chip");
+      chip.style.background = color + "2b";
+      const dot = el("i");
+      dot.style.background = color;
+      chip.append(dot, el("span", "", p.title), el("b", "", money(p.sum)));
+      chip.addEventListener("click", pick);
+      $("#chips").appendChild(chip);
+      const arc = { c: c, start: start, len: len };
+      start += len;
+      return arc;
+    });
+
+    const run = statRun, type = statType;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let t0;
+    const step = (t) => {
+      if (run !== statRun || type !== statType) return;
+      if (!t0) t0 = t;
+      const k = still ? 1 : Math.min(1, (t - t0) / 1100);
+      const head = C * (1 - Math.pow(1 - k, 3));
+      arcs.forEach((a) => {
+        const v = Math.max(0, Math.min(a.len, head - a.start) - (arcs.length > 1 ? 1.5 : 0));
+        a.c.setAttribute("stroke-dasharray", v + " " + C);
+      });
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+
+    const days = {};
+    list.forEach((o) => (days[o.date] = days[o.date] || []).push(o));
+    Object.keys(days).sort().reverse().forEach((d) => {
+      const head = el("div", "day");
+      head.append(el("span", "", fmtDate(d)), el("span", "", money(sum(days[d]))));
+      $("#ops").append(head, ...days[d].map(opRow));
+    });
+  }
+
+  function openSheet(items) {
+    $("#sheet-title").textContent = "Другое, записей: " + items.length;
+    $("#sheet-list").replaceChildren(...[...items].sort((a, b) => b.date.localeCompare(a.date)).map(opRow));
+    $("#sheet").hidden = false;
+    $("#sheet-list").scrollTop = 0;
+  }
+
+  $("#sheet").addEventListener("click", (e) => {
+    if (e.target.id === "sheet" || e.target.closest("header button")) $("#sheet").hidden = true;
+  });
+  $("#from").addEventListener("change", loadStats);
+  $("#to").addEventListener("change", loadStats);
+  document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
+    statType = b.dataset.type;
+    document.querySelectorAll(".seg button").forEach((x) => x.classList.toggle("on", x === b));
+    drawStats();
+  }));
 
   init();
 </script>
