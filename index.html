@@ -88,6 +88,7 @@
     <div class="tiles">
       <button class="tile" data-go="fin"><b>Финансы</b><span>Доходы и расходы</span></button>
       <button class="tile" data-go="pay"><b>Календарь оплат</b><span>Прогресс выкупа по клиентам</span></button>
+      <button class="tile" data-go="orders"><b>Заказы</b><span>Новая выдача или продление</span></button>
     </div>
   </section>
 
@@ -133,6 +134,31 @@
     </form>
     <div id="pstatus" role="status" aria-live="polite"></div>
     <div id="pay-list"></div>
+  </section>
+  <section id="orders" hidden>
+    <h1>Новый заказ</h1>
+    <form id="form-order" autocomplete="off">
+      <label>Дата выдачи <input type="date" name="date" required></label>
+      <label>Дата возврата <input type="date" name="dateBack"></label>
+      <label>Клиент <select name="clientSel"></select></label>
+      <input type="text" name="name" maxlength="200" placeholder="Имя клиента" hidden>
+      <label>Номер клиента <input type="text" name="client" maxlength="20"></label>
+      <label>Велосипед <select name="bikeSel"></select></label>
+      <input type="text" name="bike" maxlength="50" placeholder="Номер велосипеда" hidden>
+      <label>Срок (недель) <input type="number" name="weeks" inputmode="decimal" min="0" step="any"></label>
+      <label>Тариф за неделю, ₽ <input type="number" name="tariff" inputmode="decimal" min="0" step="any"></label>
+      <label>Сумма, ₽ <input type="number" name="sum" inputmode="decimal" min="0" step="any"></label>
+      <label>Оплачено, ₽ <input type="number" name="paid" inputmode="decimal" min="0" step="any"></label>
+      <label>Внесен залог, ₽ <input type="number" name="deposit" inputmode="decimal" min="0" step="any"></label>
+      <label>Долг, ₽ <input type="number" name="debt" inputmode="decimal" min="0" step="any"></label>
+      <label>Способ оплаты <select name="methodSel"><option value="">— не указан —</option><option value="Карта">Карта</option><option value="Наличка">Наличка</option><option value="__own">Вписать своё…</option></select></label>
+      <input type="text" name="method" maxlength="100" placeholder="Способ оплаты" hidden>
+      <label>Штраф/доплата, ₽ <input type="number" name="fine" inputmode="decimal" min="0" step="any"></label>
+      <label>Статус <select name="status"><option value="">Авто (по формуле)</option><option>Активен</option><option>Завершен</option><option>Просрочка</option><option>Пауза</option></select></label>
+      <label>Вернул? <select name="returned"><option value="2">2 — нет</option><option value="1">1 — да</option></select></label>
+      <div id="ostatus" role="status" aria-live="polite"></div>
+      <button id="order-save" class="btn" type="button">Добавить заказ</button>
+    </form>
   </section>
 </main>
 
@@ -209,6 +235,7 @@
     const adding = section === "addc";
     $("#home").hidden = section !== "home";
     $("#fin").hidden = section !== "fin";
+    $("#orders").hidden = section !== "orders";
     $("#pay").hidden = !(section === "pay" || adding);
     $("#pay h1").hidden = adding;
     $("#add-toggle").hidden = adding;
@@ -221,6 +248,7 @@
     window.scrollTo(0, 0);
     if (adding) { cf.reset(); cf.date.value = today(); preview(); }
     if (section === "pay") loadPay();
+    if (section === "orders") openOrder();
   }
 
   function switchTab(next) {
@@ -407,6 +435,90 @@
       ps.textContent = e.message || "Нет связи. Клиент не создан.";
     }
     btn.disabled = false;
+  });
+
+  const of = $("#form-order");
+  const OWN = "__own";
+  let orderClients = [];
+  let lastBikes = {};
+
+  function orderStatus(text, cls) {
+    $("#ostatus").textContent = text;
+    $("#ostatus").className = cls || "";
+  }
+
+  function options(select, items, emptyText) {
+    select.innerHTML = "";
+    select.add(new Option(emptyText, ""));
+    items.forEach((it) => select.add(new Option(it.name + " (" + it.id + ")", it.id)));
+    select.add(new Option("Вписать вручную…", OWN));
+  }
+
+  function syncPick(select, input) {
+    input.hidden = select.value !== OWN;
+    input.value = select.value === OWN ? "" : select.value;
+  }
+
+  function setBike(id) {
+    of.bikeSel.value = id;
+    if (of.bikeSel.value !== id) of.bikeSel.value = OWN;
+    syncPick(of.bikeSel, of.bike);
+    of.bike.value = id;
+  }
+
+  of.clientSel.addEventListener("change", () => {
+    const own = of.clientSel.value === OWN;
+    const found = orderClients.find((c) => c.id === of.clientSel.value);
+    of.elements.name.hidden = !own;
+    of.elements.name.value = found ? found.name : "";
+    of.client.value = found ? found.id : "";
+    setBike(found ? lastBikes[found.id] || "" : "");
+  });
+  of.bikeSel.addEventListener("change", () => syncPick(of.bikeSel, of.bike));
+  of.methodSel.addEventListener("change", () => syncPick(of.methodSel, of.elements.method));
+
+  async function openOrder() {
+    of.reset();
+    of.elements.name.hidden = true;
+    of.bike.hidden = true;
+    of.elements.method.hidden = true;
+    of.date.value = today();
+    $("#order-save").disabled = true;
+    orderStatus("Загрузка списков…");
+    try {
+      const r = await api("init");
+      if (!r.ok) throw new Error(r.error);
+      orderClients = r.clients;
+      lastBikes = r.lastBikes || {};
+      options(of.clientSel, r.clients, "— выберите клиента —");
+      options(of.bikeSel, r.bikes, "— выберите велосипед —");
+      $("#order-save").disabled = false;
+      orderStatus("");
+    } catch (e) {
+      orderStatus(e.message || "Нет связи с таблицей.", "err");
+    }
+  }
+
+  $("#order-save").addEventListener("click", async () => {
+    if (!of.reportValidity()) return;
+    const data = Object.fromEntries(new FormData(of).entries());
+    if (!data.client && !data.name) {
+      orderStatus("Выберите клиента.", "err");
+      return;
+    }
+    const btn = $("#order-save");
+    btn.disabled = true;
+    orderStatus("Сохраняю…");
+    try {
+      const r = await api("addOrder", data);
+      if (!r.ok) throw new Error(r.error || "Не удалось сохранить.");
+      await openOrder();
+      orderStatus("Заказ №" + r.number + " добавлен.", "ok");
+      if (tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
+    } catch (e) {
+      orderStatus(e.message || "Нет связи. Заказ не сохранён.", "err");
+      btn.disabled = false;
+    }
   });
 
   async function init() {
